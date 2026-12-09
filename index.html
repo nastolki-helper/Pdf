@@ -507,11 +507,41 @@
       if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
         showToast('Загрузка PDF...');
         if (!window.pdfjsLib) {
-          await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
-          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          const cdns = [
+            {
+              lib: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+              worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
+            },
+            {
+              lib: 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js',
+              worker: 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
+            },
+            {
+              lib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+              worker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+            }
+          ];
+          let loaded = false;
+          for (const c of cdns) {
+            try {
+              await loadScript(c.lib);
+              if (window.pdfjsLib) {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = c.worker;
+                loaded = true;
+                break;
+              }
+            } catch (_) {}
+          }
+          if (!loaded) throw new Error('Не удалось загрузить библиотеку PDF.js (блокировка CDN)');
         }
         const buf = await file.arrayBuffer();
-        const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+        let pdf;
+        try {
+          pdf = await window.pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+        } catch (_) {
+          // Fallback without external Web Worker
+          pdf = await window.pdfjsLib.getDocument({ data: buf.slice(0), disableWorker: true }).promise;
+        }
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const scale = 1.6;
@@ -577,7 +607,7 @@
       renderPage(true);
     } catch (err) {
       console.error(err);
-      showToast('Не удалось открыть файл');
+      showToast('Ошибка: ' + (err && err.message ? err.message : 'Не удалось открыть файл'), 5000);
     }
   }
 
