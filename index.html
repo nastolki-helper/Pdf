@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PDF Студия — Локальный редактор</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #334155;
+    --border: #475569;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --danger: #ef4444;
+    --success: #10b981;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    overflow: hidden; user-select: none;
+  }
+
+  /* Layout */
+  .app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+
+  /* Row 1: Top bar */
+  .topbar {
+    height: 48px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; gap: 8px; flex-shrink: 0; z-index: 30;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .brand-badge {
+    background: var(--accent); color: #fff; font-size: 11px; padding: 2px 6px;
+    border-radius: 6px; font-weight: 800; letter-spacing: .3px;
+  }
+  .top-actions { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .top-actions::-webkit-scrollbar { display: none; }
+
+  .btn {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap; transition: background .15s, border-color .15s;
+  }
+  .btn:hover { background: #3f4f66; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-success { background: var(--success); border-color: var(--success); color: #fff; }
+  .btn-danger { background: rgba(239,68,68,.15); border-color: var(--danger); color: #fca5a5; }
+  .btn-sm { padding: 4px 8px; font-size: 12px; }
+  .btn:disabled { opacity: .45; pointer-events: none; }
+
+  /* Row 2: Tool selector square + Context settings bar */
+  .toolbar-row {
+    height: 52px; background: #162032; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 8px; gap: 8px; flex-shrink: 0; z-index: 25;
+  }
+  .tool-picker-wrap { position: relative; flex-shrink: 0; }
+  .tool-square-btn {
+    width: 44px; height: 44px; border-radius: 10px;
+    background: var(--accent); color: #fff; border: 2px solid #60a5fa;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 19px; line-height: 1; position: relative;
+  }
+  .tool-square-btn .caret {
+    position: absolute; bottom: 2px; right: 4px; font-size: 9px; opacity: .9;
+  }
+  .tool-dropdown {
+    display: none; position: absolute; top: 48px; left: 0; width: 250px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.55); padding: 6px; z-index: 100;
+  }
+  .tool-dropdown.open { display: block; }
+  .tool-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 9px 10px; border: none; background: transparent; color: var(--text);
+    border-radius: 8px; cursor: pointer; font-size: 13px; text-align: left;
+  }
+  .tool-item:hover { background: var(--surface-2); }
+  .tool-item.active { background: rgba(59,130,246,.25); color: #93c5fd; font-weight: 600; }
+  .tool-item .ico { width: 22px; text-align: center; font-size: 16px; }
+
+  .settings-strip {
+    flex: 1; display: flex; align-items: center; gap: 8px;
+    overflow-x: auto; scrollbar-width: none; height: 44px;
+  }
+  .settings-strip::-webkit-scrollbar { display: none; }
+  .setting-group {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--surface); border: 1px solid var(--border);
+    padding: 4px 8px; border-radius: 8px; font-size: 12px; white-space: nowrap;
+  }
+  .setting-group select, .setting-group input[type="number"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 5px; padding: 2px 5px; font-size: 12px;
+  }
+  .setting-group input[type="color"] {
+    width: 24px; height: 22px; border: none; background: transparent; padding: 0; cursor: pointer;
+  }
+  .setting-group input[type="range"] { width: 70px; accent-color: var(--accent); }
+  .toggle-pill {
+    padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--muted); font-size: 12px; cursor: pointer;
+  }
+  .toggle-pill.active { background: rgba(59,130,246,.25); border-color: var(--accent); color: #fff; }
+
+  /* Workspace */
+  .workspace {
+    flex: 1; position: relative; overflow: hidden; background: #0b1120;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Empty Start Screen */
+  .start-screen {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    padding: 20px; z-index: 15; background: radial-gradient(circle at top, #172554 0%, #0b1120 65%);
+  }
+  .drop-card {
+    max-width: 460px; width: 100%; background: rgba(30,41,59,.88);
+    border: 2px dashed var(--border); border-radius: 20px; padding: 36px 24px;
+    text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.45);
+    transition: border-color .2s, transform .2s;
+  }
+  .drop-card.dragover { border-color: var(--accent); transform: scale(1.02); }
+  .drop-icon { font-size: 48px; margin-bottom: 12px; }
+  .drop-card h1 { margin: 0 0 8px; font-size: 20px; }
+  .drop-card p { margin: 0 0 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .privacy-note {
+    margin-top: 16px; font-size: 12px; color: #86efac;
+    background: rgba(16,185,129,.12); border: 1px solid rgba(16,185,129,.3);
+    padding: 8px 12px; border-radius: 10px;
+  }
+
+  /* Viewport & Stage */
+  .viewport {
+    position: absolute; inset: 0; overflow: hidden; touch-action: none;
+    cursor: default; display: none;
+  }
+  .viewport.active { display: block; }
+  .stage {
+    position: absolute; top: 0; left: 0; transform-origin: 0 0;
+    box-shadow: 0 18px 50px rgba(0,0,0,.65); background: #fff;
+  }
+  #docCanvas, #drawCanvas {
+    position: absolute; top: 0; left: 0; display: block;
+  }
+  #overlayLayer {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  /* Inline Text Editor */
+  #inlineEditor {
+    position: absolute; display: none; z-index: 40;
+    border: 1.5px solid var(--accent); border-radius: 2px;
+    outline: none; margin: 0; padding: 1px 2px;
+    white-space: pre; overflow: hidden; resize: none;
+    box-shadow: 0 0 0 2px rgba(59,130,246,.28);
+    line-height: 1.15;
+  }
+
+  /* Floating Zoom Bar */
+  .zoom-bar {
+    position: absolute; right: 14px; bottom: 14px; z-index: 20;
+    background: rgba(30,41,59,.92); border: 1px solid var(--border);
+    border-radius: 12px; padding: 4px; display: none; align-items: center; gap: 4px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  }
+  .zoom-bar.active { display: flex; }
+  .zoom-bar button {
+    width: 32px; height: 32px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text); font-size: 16px; cursor: pointer;
+  }
+  .zoom-bar button:hover { background: var(--surface-2); }
+  .zoom-val { font-size: 12px; font-weight: 700; min-width: 44px; text-align: center; }
+
+  /* Page Bar */
+  .page-bar {
+    position: absolute; left: 14px; bottom: 14px; z-index: 20;
+    background: rgba(30,41,59,.92); border: 1px solid var(--border);
+    border-radius: 12px; padding: 4px 8px; display: none; align-items: center; gap: 6px;
+    font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  }
+  .page-bar.active { display: flex; }
+
+  /* Modals */
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(2,6,23,.75);
+    z-index: 200; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    max-width: 440px; width: 100%; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6);
+  }
+  .modal h3 { margin: 0 0 12px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .modal-close { background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+  .sig-canvas {
+    width: 100%; height: 180px; background: #fff; border-radius: 10px;
+    border: 1px solid var(--border); touch-action: none; display: block;
+  }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .export-option {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+    margin-bottom: 8px; cursor: pointer; background: var(--bg);
+  }
+  .export-option:hover, .export-option.selected { border-color: var(--accent); background: rgba(59,130,246,.12); }
+
+  /* Toast */
+  .toast {
+    position: fixed; top: 60px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; border: 1px solid var(--accent); color: #fff;
+    padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 300;
+    display: none; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  .toast.show { display: block; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <span>📄 PDF Студия</span>
+      <span class="brand-badge">ОФЛАЙН</span>
+    </div>
+    <div class="top-actions">
+      <input type="file" id="fileInput" accept=".pdf,image/*" hidden>
+      <button class="btn" id="btnOpen">📂 Открыть</button>
+      <button class="btn" id="btnOCR" disabled>🔍 OCR</button>
+      <button class="btn" id="btnUndo" disabled title="Отменить">↩️</button>
+      <button class="btn" id="btnWord" disabled>📝 Word</button>
+      <button class="btn btn-primary" id="btnExport" disabled>💾 Скачать PDF</button>
+    </div>
+  </header>
+
+  <!-- Tool Selector + Context Settings -->
+  <div class="toolbar-row">
+    <div class="tool-picker-wrap">
+      <button class="tool-square-btn" id="toolSquareBtn" title="Выбрать инструмент">
+        <span id="activeToolIcon">✏️</span>
+        <span class="caret">▼</span>
+      </button>
+      <div class="tool-dropdown" id="toolDropdown">
+        <button class="tool-item active" data-tool="editText"><span class="ico">✏️</span>Редактировать текст</button>
+        <button class="tool-item" data-tool="move"><span class="ico">✥</span>Двигать текст и области</button>
+        <button class="tool-item" data-tool="addText"><span class="ico">➕</span>Новый текст</button>
+        <button class="tool-item" data-tool="eraser"><span class="ico">🧽</span>Умный ластик</button>
+        <button class="tool-item" data-tool="censor"><span class="ico">⬛</span>Цензура (замазка)</button>
+        <button class="tool-item" data-tool="brush"><span class="ico">🖌️</span>Кисть / Маркер</button>
+        <button class="tool-item" data-tool="sign"><span class="ico">✍️</span>Подпись</button>
+        <button class="tool-item" data-tool="watermark"><span class="ico">💧</span>Водяной знак</button>
+        <button class="tool-item" data-tool="pan"><span class="ico">✋</span>Рука (двигать лист)</button>
+      </div>
+    </div>
+    <div class="settings-strip" id="settingsStrip"></div>
+  </div>
+
+  <!-- Workspace -->
+  <main class="workspace" id="workspace">
+    <!-- Clean Start Screen -->
+    <div class="start-screen" id="startScreen">
+      <div class="drop-card" id="dropCard">
+        <div class="drop-icon">📄</div>
+        <h1>Откройте PDF или изображение</h1>
+        <p>Редактируйте текст с автоподбором шрифта и цвета, замазывайте данные, ставьте подпись и сжимайте PDF.</p>
+        <button class="btn btn-primary" id="btnStartOpen" style="padding: 10px 18px; font-size: 14px;">
+          📂 Выбрать PDF или фото
+        </button>
+        <div class="privacy-note">🔒 100% локально в браузере — файлы никуда не загружаются</div>
+      </div>
+    </div>
+
+    <!-- Interactive Viewport -->
+    <div class="viewport" id="viewport">
+      <div class="stage" id="stage">
+        <canvas id="docCanvas"></canvas>
+        <canvas id="drawCanvas"></canvas>
+        <div id="overlayLayer"></div>
+        <div id="inlineEditor" contenteditable="true" spellcheck="false"></div>
+      </div>
+    </div>
+
+    <!-- Page Navigation -->
+    <div class="page-bar" id="pageBar">
+      <button class="btn btn-sm" id="btnPrevPage">◀</button>
+      <span id="pageInfo">1 / 1</span>
+      <button class="btn btn-sm" id="btnNextPage">▶</button>
+    </div>
+
+    <!-- Floating Zoom Bar -->
+    <div class="zoom-bar" id="zoomBar">
+      <button id="btnZoomOut" title="Уменьшить">−</button>
+      <span class="zoom-val" id="zoomVal">100%</span>
+      <button id="btnZoomIn" title="Увеличить">+</button>
+      <button id="btnZoomFit" title="По экрану">⊡</button>
+    </div>
+  </main>
+</div>
+
+<!-- Signature Modal -->
+<div class="modal-backdrop" id="sigModal">
+  <div class="modal">
+    <h3>✍️ Нарисуйте подпись <button class="modal-close" data-close="sigModal">×</button></h3>
+    <canvas class="sig-canvas" id="sigCanvas" width="400" height="180"></canvas>
+    <div class="modal-actions">
+      <button class="btn" id="btnSigClear">Очистить</button>
+      <button class="btn btn-primary" id="btnSigApply">Добавить на лист</button>
+    </div>
+  </div>
+</div>
+
+<!-- Export Modal -->
+<div class="modal-backdrop" id="exportModal">
+  <div class="modal">
+    <h3>💾 Сохранить PDF <button class="modal-close" data-close="exportModal">×</button></h3>
+    <div class="export-option selected" data-quality="0.92" data-scale="1">
+      <div><strong>Высокое качество</strong><div style="font-size:12px;color:var(--muted)">Для печати и договоров</div></div>
+      <span>100%</span>
+    </div>
+    <div class="export-option" data-quality="0.72" data-scale="0.85">
+      <div><strong>Оптимальное (Для почты)</strong><div style="font-size:12px;color:var(--muted)">Баланс чёткости и веса</div></div>
+      <span>~70%</span>
+    </div>
+    <div class="export-option" data-quality="0.48" data-scale="0.7">
+      <div><strong>Для Госуслуг (сжатие)</strong><div style="font-size:12px;color:var(--muted)">Минимальный размер файла</div></div>
+      <span>до 1 МБ</span>
+    </div>
+    <div id="exportSizeInfo" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+    <div class="modal-actions">
+      <button class="btn" data-close="exportModal">Отмена</button>
+      <button class="btn btn-success" id="btnDoExport">Скачать PDF</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const state = {
+    tool: 'editText',
+    pages: [], // { width, height, baseCanvas, textBlocks: [], objects: [], strokes: [] }
+    currentPage: 0,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    autoMatch: true,
+    maskMode: 'fit', // 'fit' | 'cover'
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 16,
+    fontBold: false,
+    fontItalic: false,
+    textColor: '#111827',
+    bgColor: '#ffffff',
+    eraserSize: 22,
+    brushSize: 6,
+    brushColor: '#ef4444',
+    brushAlpha: 1,
+    watermarkText: 'КОПИЯ • ТОЛЬКО ДЛЯ ПРЕДЪЯВЛЕНИЯ',
+    selectedBlockId: null,
+    selectedObjId: null,
+    editingBlockId: null,
+    exportQuality: 0.92,
+    exportScale: 1,
+    history: []
+  };
+
+  const els = {
+    fileInput: document.getElementById('fileInput'),
+    btnOpen: document.getElementById('btnOpen'),
+    btnStartOpen: document.getElementById('btnStartOpen'),
+    btnOCR: document.getElementById('btnOCR'),
+    btnUndo: document.getElementById('btnUndo'),
+    btnWord: document.getElementById('btnWord'),
+    btnExport: document.getElementById('btnExport'),
+    startScreen: document.getElementById('startScreen'),
+    dropCard: document.getElementById('dropCard'),
+    viewport: document.getElementById('viewport'),
+    stage: document.getElementById('stage'),
+    docCanvas: document.getElementById('docCanvas'),
+    drawCanvas: document.getElementById('drawCanvas'),
+    inlineEditor: document.getElementById('inlineEditor'),
+    toolSquareBtn: document.getElementById('toolSquareBtn'),
+    activeToolIcon: document.getElementById('activeToolIcon'),
+    toolDropdown: document.getElementById('toolDropdown'),
+    settingsStrip: document.getElementById('settingsStrip'),
+    zoomBar: document.getElementById('zoomBar'),
+    zoomVal: document.getElementById('zoomVal'),
+    pageBar: document.getElementById('pageBar'),
+    pageInfo: document.getElementById('pageInfo'),
+    toast: document.getElementById('toast'),
+    sigModal: document.getElementById('sigModal'),
+    sigCanvas: document.getElementById('sigCanvas'),
+    exportModal: document.getElementById('exportModal'),
+    exportSizeInfo: document.getElementById('exportSizeInfo')
+  };
+
+  const TOOL_ICONS = {
+    editText: '✏️', move: '✥', addText: '➕', eraser: '🧽',
+    censor: '⬛', brush: '🖌️', sign: '✍️', watermark: '💧', pan: '✋'
+  };
+
+  function showToast(msg, ms = 2400) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => els.toast.classList.remove('show'), ms);
+  }
+
+  function uid() { return 'id_' + Math.random().toString(36).slice(2, 9); }
+  function curPage() { return state.pages[state.currentPage] || null; }
+
+  function pushHistory() {
+    const p = curPage();
+    if (!p) return;
+    state.history.push(JSON.stringify({
+      page: state.currentPage,
+      textBlocks: p.textBlocks,
+      objects: p.objects.map(o => ({ ...o, img: null })),
+      strokes: p.strokes
+    }));
+    if (state.history.length > 25) state.history.shift();
+    els.btnUndo.disabled = state.history.length === 0;
+  }
+
+  // Dynamic script loader (PDF.js / Tesseract.js on demand)
+  const loadedScripts = {};
+  function loadScript(src) {
+    if (loadedScripts[src]) return loadedScripts[src];
+    loadedScripts[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    return loadedScripts[src];
+  }
+
+  // Color sampling from baseCanvas
+  function sampleColors(baseCanvas, x, y, w, h) {
+    const ctx = baseCanvas.getContext('2d', { willReadFrequently: true });
+    const cw = baseCanvas.width, ch = baseCanvas.height;
+    const bx = Math.max(0, Math.floor(x - 3));
+    const by = Math.max(0, Math.floor(y - 3));
+    const bw = Math.min(cw - bx, Math.ceil(w + 6));
+    const bh = Math.min(ch - by, Math.ceil(h + 6));
+    if (bw <= 0 || bh <= 0) return { bg: '#ffffff', fg: '#111827' };
+
+    const data = ctx.getImageData(bx, by, bw, bh).data;
+    const borderR = [], borderG = [], borderB = [];
+    const pixels = [];
+
+    for (let py = 0; py < bh; py++) {
+      for (let px = 0; px < bw; px++) {
+        const i = (py * bw + px) * 4;
+        const r = data[i], g = data[i+1], b = data[i+2];
+        const isBorder = px < 2 || py < 2 || px >= bw - 2 || py >= bh - 2;
+        if (isBorder) { borderR.push(r); borderG.push(g); borderB.push(b); }
+        pixels.push([r, g, b]);
+      }
+    }
+    const med = arr => {
+      if (!arr.length) return 255;
+      const s = arr.slice().sort((a,b) => a - b);
+      return s[Math.floor(s.length / 2)];
+    };
+    const bgR = med(borderR), bgG = med(borderG), bgB = med(borderB);
+
+    // Ink color: pixels farthest from bg
+    const inkR = [], inkG = [], inkB = [];
+    for (const [r, g, b] of pixels) {
+      const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+      if (dist > 65) { inkR.push(r); inkG.push(g); inkB.push(b); }
+    }
+    const toHex = (r,g,b) => '#' + [r,g,b].map(v => Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+    const bg = toHex(bgR, bgG, bgB);
+    const fg = inkR.length ? toHex(med(inkR), med(inkG), med(inkB)) : '#111827';
+    return { bg, fg };
+  }
+
+  function mapPdfFont(fontName = '') {
+    const f = fontName.toLowerCase();
+    if (f.includes('times') || f.includes('serif') || f.includes('georgia')) return '"Times New Roman", Georgia, serif';
+    if (f.includes('cour') || f.includes('mono') || f.includes('consol')) return '"Courier New", monospace';
+    return 'Arial, -apple-system, sans-serif';
+  }
+
+  // Open file (PDF or Image)
+  async function handleFile(file) {
+    if (!file) return;
+    closeInlineEditor(true);
+    state.pages = [];
+    state.history = [];
+    state.currentPage = 0;
+
+    try {
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        showToast('Загрузка PDF...');
+        if (!window.pdfjsLib) {
+          await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+        const buf = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const scale = 1.6;
+          const vp = page.getViewport({ scale });
+          const baseCanvas = document.createElement('canvas');
+          baseCanvas.width = Math.round(vp.width);
+          baseCanvas.height = Math.round(vp.height);
+          await page.render({ canvasContext: baseCanvas.getContext('2d'), viewport: vp }).promise;
+
+          const textContent = await page.getTextContent();
+          const textBlocks = [];
+          for (const item of textContent.items) {
+            const str = (item.str || '').trim();
+            if (!str) continue;
+            const tx = window.pdfjsLib.Util.transform(vp.transform, item.transform);
+            const fontSize = Math.max(8, Math.hypot(tx[2], tx[3]));
+            const x = tx[4];
+            const y = tx[5] - fontSize * 0.85;
+            const w = Math.max(10, item.width * scale);
+            const h = fontSize * 1.15;
+            const colors = sampleColors(baseCanvas, x, y, w, h);
+            const fontName = item.fontName || '';
+            textBlocks.push({
+              id: uid(), text: str, origText: str,
+              x, y, origX: x, origY: y, origW: w, origH: h,
+              fontFamily: mapPdfFont(fontName),
+              fontSize: Math.round(fontSize),
+              bold: /bold|black|heavy/i.test(fontName),
+              italic: /italic|oblique/i.test(fontName),
+              color: colors.fg, bg: colors.bg,
+              edited: false, maskMode: 'fit'
+            });
+          }
+          state.pages.push({ width: baseCanvas.width, height: baseCanvas.height, baseCanvas, textBlocks, objects: [], strokes: [] });
+        }
+        showToast(`Открыт PDF (${pdf.numPages} стр.)`);
+      } else {
+        const img = await new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = URL.createObjectURL(file);
+        });
+        const maxDim = 1800;
+        const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const baseCanvas = document.createElement('canvas');
+        baseCanvas.width = Math.round(img.width * ratio);
+        baseCanvas.height = Math.round(img.height * ratio);
+        baseCanvas.getContext('2d').drawImage(img, 0, 0, baseCanvas.width, baseCanvas.height);
+        state.pages.push({ width: baseCanvas.width, height: baseCanvas.height, baseCanvas, textBlocks: [], objects: [], strokes: [] });
+        showToast('Изображение открыто. Нажмите 🔍 OCR для распознавания текста');
+      }
+
+      els.startScreen.style.display = 'none';
+      els.viewport.classList.add('active');
+      els.zoomBar.classList.add('active');
+      els.pageBar.classList.toggle('active', state.pages.length > 1);
+      els.btnOCR.disabled = false;
+      els.btnWord.disabled = false;
+      els.btnExport.disabled = false;
+      els.btnUndo.disabled = true;
+
+      renderPage(true);
+    } catch (err) {
+      console.error(err);
+      showToast('Не удалось открыть файл');
+    }
+  }
+
+  // OCR via Tesseract.js on demand
+  async function runOCR() {
+    const p = curPage();
+    if (!p) return;
+    try {
+      showToast('Загрузка OCR (rus+eng)...', 4000);
+      if (!window.Tesseract) {
+        await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+      }
+      showToast('Распознавание текста...', 6000);
+      const res = await window.Tesseract.recognize(p.baseCanvas, 'rus+eng');
+      pushHistory();
+      let added = 0;
+      for (const line of (res.data.lines || [])) {
+        const txt = (line.text || '').trim();
+        if (!txt) continue;
+        const b = line.bbox;
+        const w = Math.max(10, b.x1 - b.x0);
+        const h = Math.max(10, b.y1 - b.y0);
+        const colors = sampleColors(p.baseCanvas, b.x0, b.y0, w, h);
+        p.textBlocks.push({
+          id: uid(), text: txt, origText: txt,
+          x: b.x0, y: b.y0, origX: b.x0, origY: b.y0, origW: w, origH: h,
+          fontFamily: 'Arial, -apple-system, sans-serif',
+          fontSize: Math.max(10, Math.round(h * 0.85)),
+          bold: false, italic: false,
+          color: colors.fg, bg: colors.bg,
+          edited: false, maskMode: 'fit'
+        });
+        added++;
+      }
+      renderPage(false);
+      showToast(`Распознано строк: ${added}`);
+    } catch (e) {
+      console.error(e);
+      showToast('Ошибка OCR (проверьте интернет)');
+    }
+  }
+
+  // Measure text accurately
+  function measureTextBlock(ctx, b) {
+    ctx.save();
+    ctx.font = `${b.italic ? 'italic ' : ''}${b.bold ? '700 ' : '400 '}${b.fontSize}px ${b.fontFamily}`;
+    const lines = (b.text || ' ').split('\n');
+    let maxW = 0;
+    for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width);
+    ctx.restore();
+    return {
+      w: Math.max(6, Math.ceil(maxW)),
+      h: Math.max(b.fontSize * 1.15, lines.length * b.fontSize * 1.18)
+    };
+  }
+
+  // Render document + edits
+  function renderPage(fitView = false) {
+    const p = curPage();
+    if (!p) return;
+    els.docCanvas.width = p.width;
+    els.docCanvas.height = p.height;
+    els.drawCanvas.width = p.width;
+    els.drawCanvas.height = p.height;
+    els.stage.style.width = p.width + 'px';
+    els.stage.style.height = p.height + 'px';
+
+    const ctx = els.docCanvas.getContext('2d');
+    ctx.clearRect(0, 0, p.width, p.height);
+    ctx.drawImage(p.baseCanvas, 0, 0);
+
+    // Strokes (eraser, censor, brush)
+    for (const s of p.strokes) {
+      ctx.save();
+      ctx.globalAlpha = s.alpha ?? 1;
+      if (s.type === 'rect') {
+        ctx.fillStyle = s.color;
+        ctx.fillRect(s.x, s.y, s.w, s.h);
+      } else if (s.points && s.points.length) {
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.size;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(s.points[0].x, s.points[0].y);
+        for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Text blocks
+    for (const b of p.textBlocks) {
+      if (b.id === state.editingBlockId) continue;
+      if (b.edited || b.isNew || b.x !== b.origX || b.y !== b.origY) {
+        const m = measureTextBlock(ctx, b);
+        const padX = 2, padY = 1;
+        // Erase original position if moved or cover mode
+        if (!b.isNew && (b.maskMode === 'cover' || b.x !== b.origX || b.y !== b.origY)) {
+          ctx.fillStyle = b.bg;
+          ctx.fillRect(b.origX - padX, b.origY - padY, b.origW + padX * 2, b.origH + padY * 2);
+        }
+        // Tight background under current text
+        if (!b.isNew) {
+          ctx.fillStyle = b.bg;
+          ctx.fillRect(b.x - padX, b.y - padY, m.w + padX * 2, m.h + padY * 2);
+        }
+        ctx.save();
+        ctx.font = `${b.italic ? 'italic ' : ''}${b.bold ? '700 ' : '400 '}${b.fontSize}px ${b.fontFamily}`;
+        ctx.fillStyle = b.color;
+        ctx.textBaseline = 'top';
+        const lines = (b.text || '').split('\n');
+        lines.forEach((ln, idx) => ctx.fillText(ln, b.x, b.y + idx * b.fontSize * 1.18));
+        ctx.restore();
+      }
+    }
+
+    // Objects (signatures, watermarks)
+    for (const o of p.objects) {
+      ctx.save();
+      if (o.type === 'sign' && o.dataUrl) {
+        if (!o._img) {
+          o._img = new Image();
+          o._img.onload = () => renderPage(false);
+          o._img.src = o.dataUrl;
+        } else {
+          ctx.drawImage(o._img, o.x, o.y, o.w, o.h);
+        }
+      } else if (o.type === 'watermark') {
+        ctx.translate(o.x, o.y);
+        ctx.rotate(-Math.PI / 6);
+        ctx.font = `700 ${o.fontSize || 34}px Arial, sans-serif`;
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
+        ctx.textAlign = 'center';
+        ctx.fillText(o.text, 0, 0);
+      }
+      ctx.restore();
+    }
+
+    // Selection / Hover guides on drawCanvas
+    const dctx = els.drawCanvas.getContext('2d');
+    dctx.clearRect(0, 0, p.width, p.height);
+    if (state.tool === 'editText' || state.tool === 'move') {
+      for (const b of p.textBlocks) {
+        if (b.id === state.editingBlockId) continue;
+        const m = measureTextBlock(ctx, b);
+        const w = b.edited || b.isNew ? m.w : Math.max(m.w, b.origW);
+        const h = b.edited || b.isNew ? m.h : Math.max(m.h, b.origH);
+        const isSel = b.id === state.selectedBlockId;
+        dctx.save();
+        dctx.strokeStyle = isSel ? '#3b82f6' : 'rgba(59,130,246,0.28)';
+        dctx.lineWidth = isSel ? 1.5 : 1;
+        if (state.tool === 'move') dctx.setLineDash([4, 3]);
+        dctx.strokeRect(b.x - 1, b.y - 1, w + 2, h + 2);
+        dctx.restore();
+      }
+    }
+
+    els.pageInfo.textContent = `${state.currentPage + 1} / ${state.pages.length}`;
+    if (fitView) fitToScreen();
+    else applyTransform();
+  }
+
+  function fitToScreen() {
+    const p = curPage();
+    if (!p) return;
+    const vw = els.viewport.clientWidth;
+    const vh = els.viewport.clientHeight;
+    const z = Math.min((vw - 32) / p.width, (vh - 32) / p.height, 1.2);
+    state.zoom = Math.max(0.3, Math.min(4, z));
+    state.panX = (vw - p.width * state.zoom) / 2;
+    state.panY = (vh - p.height * state.zoom) / 2;
+    applyTransform();
+  }
+
+  function applyTransform() {
+    els.stage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    els.zoomVal.textContent = Math.round(state.zoom * 100) + '%';
+  }
+
+  function screenToDoc(clientX, clientY) {
+    const r = els.viewport.getBoundingClientRect();
+    return {
+      x: (clientX - r.left - state.panX) / state.zoom,
+      y: (clientY - r.top - state.panY) / state.zoom
+    };
+  }
+
+  // Inline Editor with exact auto-fit
+  function openInlineEditor(block) {
+    closeInlineEditor(true);
+    state.editingBlockId = block.id;
+    state.selectedBlockId = block.id;
+    const ed = els.inlineEditor;
+    ed.textContent = block.text;
+    ed.style.left = (block.x - 2) + 'px';
+    ed.style.top = (block.y - 1) + 'px';
+    ed.style.fontFamily = block.fontFamily;
+    ed.style.fontSize = block.fontSize + 'px';
+    ed.style.fontWeight = block.bold ? '700' : '400';
+    ed.style.fontStyle = block.italic ? 'italic' : 'normal';
+    ed.style.color = block.color;
+    ed.style.background = block.isNew ? 'rgba(255,255,255,0.85)' : block.bg;
+    ed.style.display = 'inline-block';
+    ed.style.width = 'auto';
+    ed.style.minWidth = '12px';
+    ed.focus();
+
+    // Sync toolbar to block
+    state.fontFamily = block.fontFamily;
+    state.fontSize = block.fontSize;
+    state.fontBold = block.bold;
+    state.fontItalic = block.italic;
+    state.textColor = block.color;
+    state.bgColor = block.bg;
+    state.maskMode = block.maskMode || 'fit';
+    renderSettingsBar();
+    renderPage(false);
+  }
+
+  function closeInlineEditor(save = true) {
+    if (!state.editingBlockId) return;
+    const p = curPage();
+    const b = p && p.textBlocks.find(x => x.id === state.editingBlockId);
+    if (b && save) {
+      const val = els.inlineEditor.innerText.replace(/\r/g, '').trimEnd();
+      if (val !== b.text) {
+        pushHistory();
+        b.text = val;
+        b.edited = true;
+      }
+    }
+    els.inlineEditor.style.display = 'none';
+    state.editingBlockId = null;
+    renderPage(false);
+  }
+
+  els.inlineEditor.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeInlineEditor(false); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeInlineEditor(true); }
+  });
+
+  // Hit test text block
+  function findBlockAt(x, y) {
+    const p = curPage();
+    if (!p) return null;
+    const ctx = els.docCanvas.getContext('2d');
+    for (let i = p.textBlocks.length - 1; i >= 0; i--) {
+      const b = p.textBlocks[i];
+      const m = measureTextBlock(ctx, b);
+      const w = b.edited || b.isNew ? m.w : Math.max(m.w, b.origW);
+      const h = b.edited || b.isNew ? m.h : Math.max(m.h, b.origH);
+      if (x >= b.x - 4 && x <= b.x + w + 4 && y >= b.y - 4 && y <= b.y + h + 4) return b;
+    }
+    return null;
+  }
+
+  // Context Settings Bar
+  function renderSettingsBar() {
+    const s = els.settingsStrip;
+    const t = state.tool;
+    let html = '';
+    if (t === 'editText' || t === 'addText') {
+      html = `
+        <div class="setting-group">
+          <select id="setFont">
+            <option value='Arial, -apple-system, sans-serif'>Arial</option>
+            <option value='"Times New Roman", Georgia, serif'>Times</option>
+            <option value='"Courier New", monospace'>Courier</option>
+          </select>
+          <input type="number" id="setSize" min="8" max="96" value="${state.fontSize}" style="width:48px">
+          <button class="toggle-pill ${state.fontBold?'active':''}" id="setBold"><b>B</b></button>
+          <button class="toggle-pill ${state.fontItalic?'active':''}" id="setItalic"><i>I</i></button>
+          <input type="color" id="setColor" value="${state.textColor}" title="Цвет текста">
+        </div>
+        <button class="toggle-pill ${state.maskMode==='fit'?'active':''}" id="setMaskMode">
+          ${state.maskMode==='fit' ? '📐 Фон по тексту' : '⬜ Закрыть оригинал'}
+        </button>
+      `;
+    } else if (t === 'move') {
+      html = `
+        <div class="setting-group">Перетащите текст или подпись</div>
+        <button class="btn btn-sm" id="btnResetPos">↩ На исходное место</button>
+        <button class="btn btn-sm btn-danger" id="btnDelSel">🗑 Удалить</button>
+      `;
+    } else if (t === 'eraser') {
+      html = `
+        <div class="setting-group">Размер: <input type="range" id="setEraserSize" min="6" max="80" value="${state.eraserSize}"><span>${state.eraserSize}px</span></div>
+        <div class="setting-group">Автоцвет бумаги</div>
+      `;
+    } else if (t === 'censor') {
+      html = `<div class="setting-group">Протяните прямоугольник для чёрной замазки</div>`;
+    } else if (t === 'brush') {
+      html = `
+        <div class="setting-group">
+          <input type="color" id="setBrushColor" value="${state.brushColor}">
+          <input type="range" id="setBrushSize" min="2" max="40" value="${state.brushSize}">
+          <button class="toggle-pill ${state.brushAlpha<1?'active':''}" id="setMarker">Маркер</button>
+        </div>
+      `;
+    } else if (t === 'sign') {
+      html = `<button class="btn btn-sm btn-primary" id="btnOpenSig">✍️ Нарисовать подпись</button>`;
+    } else if (t === 'watermark') {
+      html = `
+        <div class="setting-group">
+          <input type="text" id="setWmText" value="${state.watermarkText}" style="background:var(--bg);color:#fff;border:1px solid var(--border);border-radius:5px;padding:3px 6px;width:210px;font-size:12px;">
+          <button class="btn btn-sm btn-primary" id="btnAddWm">Наложить</button>
+        </div>
+      `;
+    } else if (t === 'pan') {
+      html = `<div class="setting-group">Перетаскивайте лист • Колесо / щипок для зума</div>`;
+    }
+    s.innerHTML = html;
+
+    const applyToSelected = () => {
+      const p = curPage();
+      const b = p && p.textBlocks.find(x => x.id === (state.editingBlockId || state.selectedBlockId));
+      if (!b) return;
+      b.fontFamily = state.fontFamily;
+      b.fontSize = state.fontSize;
+      b.bold = state.fontBold;
+      b.italic = state.fontItalic;
+      b.color = state.textColor;
+      b.maskMode = state.maskMode;
+      b.edited = true;
+      if (state.editingBlockId === b.id) {
+        els.inlineEditor.style.fontFamily = b.fontFamily;
+        els.inlineEditor.style.fontSize = b.fontSize + 'px';
+        els.inlineEditor.style.fontWeight = b.bold ? '700' : '400';
+        els.inlineEditor.style.fontStyle = b.italic ? 'italic' : 'normal';
+        els.inlineEditor.style.color = b.color;
+      }
+      renderPage(false);
+    };
+
+    const sf = document.getElementById('setFont');
+    if (sf) { sf.value = state.fontFamily; sf.onchange = () => { state.fontFamily = sf.value; applyToSelected(); }; }
+    const ss = document.getElementById('setSize');
+    if (ss) ss.oninput = () => { state.fontSize = Math.max(8, +ss.value || 16); applyToSelected(); };
+    const sb = document.getElementById('setBold');
+    if (sb) sb.onclick = () => { state.fontBold = !state.fontBold; renderSettingsBar(); applyToSelected(); };
+    const si = document.getElementById('setItalic');
+    if (si) si.onclick = () => { state.fontItalic = !state.fontItalic; renderSettingsBar(); applyToSelected(); };
+    const sc = document.getElementById('setColor');
+    if (sc) sc.oninput = () => { state.textColor = sc.value; applyToSelected(); };
+    const sm = document.getElementById('setMaskMode');
+    if (sm) sm.onclick = () => { state.maskMode = state.maskMode === 'fit' ? 'cover' : 'fit'; renderSettingsBar(); applyToSelected(); };
+
+    const brp = document.getElementById('btnResetPos');
+    if (brp) brp.onclick = () => {
+      const p = curPage();
+      const b = p && p.textBlocks.find(x => x.id === state.selectedBlockId);
+      if (b) { pushHistory(); b.x = b.origX; b.y = b.origY; renderPage(false); }
+    };
+    const bds = document.getElementById('btnDelSel');
+    if (bds) bds.onclick = () => {
+      const p = curPage();
+      if (!p) return;
+      if (state.selectedBlockId) {
+        pushHistory();
+        p.textBlocks = p.textBlocks.filter(x => x.id !== state.selectedBlockId);
+        state.selectedBlockId = null;
+        renderPage(false);
+      }
+    };
+    const ses = document.getElementById('setEraserSize');
+    if (ses) ses.oninput = () => { state.eraserSize = +ses.value; renderSettingsBar(); };
+    const sbc = document.getElementById('setBrushColor');
+    if (sbc) sbc.oninput = () => { state.brushColor = sbc.value; };
+    const sbs = document.getElementById('setBrushSize');
+    if (sbs) sbs.oninput = () => { state.brushSize = +sbs.value; };
+    const smk = document.getElementById('setMarker');
+    if (smk) smk.onclick = () => { state.brushAlpha = state.brushAlpha < 1 ? 1 : 0.35; renderSettingsBar(); };
+    const bos = document.getElementById('btnOpenSig');
+    if (bos) bos.onclick = () => els.sigModal.classList.add('open');
+    const baw = document.getElementById('btnAddWm');
+    if (baw) baw.onclick = () => {
+      const p = curPage();
+      if (!p) return;
+      const txt = document.getElementById('setWmText').value.trim();
+      if (!txt) return;
+      state.watermarkText = txt;
+      pushHistory();
+      p.objects.push({ id: uid(), type: 'watermark', text: txt, x: p.width / 2, y: p.height / 2, fontSize: Math.round(p.width / 18) });
+      renderPage(false);
+      showToast('Водяной знак добавлен');
+    };
+  }
+
+  // Tool dropdown
+  els.toolSquareBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    els.toolDropdown.classList.toggle('open');
+  });
+  document.addEventListener('click', () => els.toolDropdown.classList.remove('open'));
+  els.toolDropdown.querySelectorAll('.tool-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      closeInlineEditor(true);
+      state.tool = btn.dataset.tool;
+      els.activeToolIcon.textContent = TOOL_ICONS[state.tool];
+      els.toolDropdown.querySelectorAll('.tool-item').forEach(b => b.classList.toggle('active', b === btn));
+      els.toolDropdown.classList.remove('open');
+      renderSettingsBar();
+      renderPage(false);
+      if (state.tool === 'sign') els.sigModal.classList.add('open');
+    });
+  });
+
+  // Pointer & Multi-touch Zoom / Pan / Draw
+  const pointers = new Map();
+  let pinchStartDist = 0, pinchStartZoom = 1, pinchMid = null;
+  let dragMode = null, dragStart = null, activeStroke = null, dragBlock = null, blockStart = null;
+  let spaceDown = false;
+
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' && !state.editingBlockId) { spaceDown = true; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !state.editingBlockId) {
+      e.preventDefault(); undo();
+    }
+  });
+  window.addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
+
+  els.viewport.addEventListener('wheel', e => {
+    if (!curPage()) return;
+    e.preventDefault();
+    const r = els.viewport.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const newZoom = Math.max(0.3, Math.min(4, state.zoom * factor));
+    state.panX = mx - (mx - state.panX) * (newZoom / state.zoom);
+    state.panY = my - (my - state.panY) * (newZoom / state.zoom);
+    state.zoom = newZoom;
+    applyTransform();
+  }, { passive: false });
+
+  els.viewport.addEventListener('pointerdown', e => {
+    if (!curPage() || e.target === els.inlineEditor) return;
+    els.viewport.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 2) {
+      // Cancel single-finger action & start pinch
+      dragMode = 'pinch';
+      activeStroke = null;
+      const pts = Array.from(pointers.values());
+      pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchStartZoom = state.zoom;
+      pinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      return;
+    }
+
+    const pt = screenToDoc(e.clientX, e.clientY);
+    if (state.tool === 'pan' || spaceDown || e.button === 1) {
+      dragMode = 'pan';
+      dragStart = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+      return;
+    }
+
+    closeInlineEditor(true);
+    const p = curPage();
+
+    if (state.tool === 'editText') {
+      const b = findBlockAt(pt.x, pt.y);
+      if (b) openInlineEditor(b);
+    } else if (state.tool === 'addText') {
+      pushHistory();
+      const nb = {
+        id: uid(), text: 'Текст', origText: '',
+        x: pt.x, y: pt.y, origX: pt.x, origY: pt.y, origW: 40, origH: state.fontSize * 1.2,
+        fontFamily: state.fontFamily, fontSize: state.fontSize,
+        bold: state.fontBold, italic: state.fontItalic,
+        color: state.textColor, bg: '#ffffff',
+        edited: true, isNew: true, maskMode: 'fit'
+      };
+      p.textBlocks.push(nb);
+      openInlineEditor(nb);
+    } else if (state.tool === 'move') {
+      const b = findBlockAt(pt.x, pt.y);
+      if (b) {
+        pushHistory();
+        state.selectedBlockId = b.id;
+        dragMode = 'moveBlock';
+        dragBlock = b;
+        dragStart = pt;
+        blockStart = { x: b.x, y: b.y };
+        renderPage(false);
+      }
+    } else if (state.tool === 'eraser' || state.tool === 'brush') {
+      pushHistory();
+      const col = state.tool === 'eraser' ? sampleColors(p.baseCanvas, pt.x, pt.y, 8, 8).bg : state.brushColor;
+      activeStroke = {
+        type: 'path', color: col,
+        size: state.tool === 'eraser' ? state.eraserSize : state.brushSize,
+        alpha: state.tool === 'eraser' ? 1 : state.brushAlpha,
+        points: [pt]
+      };
+      p.strokes.push(activeStroke);
+      dragMode = 'draw';
+      renderPage(false);
+    } else if (state.tool === 'censor') {
+      pushHistory();
+      activeStroke = { type: 'rect', color: '#000000', x: pt.x, y: pt.y, w: 1, h: 1, alpha: 1 };
+      p.strokes.push(activeStroke);
+      dragMode = 'censor';
+      dragStart = pt;
+      renderPage(false);
+    }
+  });
+
+  els.viewport.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (dragMode === 'pinch' && pointers.size === 2) {
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      const r = els.viewport.getBoundingClientRect();
+      const newZoom = Math.max(0.3, Math.min(4, pinchStartZoom * (dist / (pinchStartDist || 1))));
+      const mx = mid.x - r.left, my = mid.y - r.top;
+      state.panX += (mid.x - pinchMid.x);
+      state.panY += (mid.y - pinchMid.y);
+      state.panX = mx - (mx - state.panX) * (newZoom / state.zoom);
+      state.panY = my - (my - state.panY) * (newZoom / state.zoom);
+      state.zoom = newZoom;
+      pinchMid = mid;
+      applyTransform();
+      return;
+    }
+
+    if (dragMode === 'pan') {
+      state.panX = e.clientX - dragStart.x;
+      state.panY = e.clientY - dragStart.y;
+      applyTransform();
+    } else if (dragMode === 'moveBlock' && dragBlock) {
+      const pt = screenToDoc(e.clientX, e.clientY);
+      dragBlock.x = blockStart.x + (pt.x - dragStart.x);
+      dragBlock.y = blockStart.y + (pt.y - dragStart.y);
+      dragBlock.edited = true;
+      renderPage(false);
+    } else if (dragMode === 'draw' && activeStroke) {
+      activeStroke.points.push(screenToDoc(e.clientX, e.clientY));
+      renderPage(false);
+    } else if (dragMode === 'censor' && activeStroke) {
+      const pt = screenToDoc(e.clientX, e.clientY);
+      activeStroke.x = Math.min(dragStart.x, pt.x);
+      activeStroke.y = Math.min(dragStart.y, pt.y);
+      activeStroke.w = Math.abs(pt.x - dragStart.x);
+      activeStroke.h = Math.abs(pt.y - dragStart.y);
+      renderPage(false);
+    }
+  });
+
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2 && dragMode === 'pinch') dragMode = null;
+    if (pointers.size === 0) { dragMode = null; activeStroke = null; dragBlock = null; }
+  }
+  els.viewport.addEventListener('pointerup', endPointer);
+  els.viewport.addEventListener('pointercancel', endPointer);
+
+  // Undo
+  function undo() {
+    if (!state.history.length) return;
+    closeInlineEditor(false);
+    const snap = JSON.parse(state.history.pop());
+    const p = state.pages[snap.page];
+    if (p) {
+      p.textBlocks = snap.textBlocks;
+      p.objects = snap.objects;
+      p.strokes = snap.strokes;
+      state.currentPage = snap.page;
+      renderPage(false);
+    }
+    els.btnUndo.disabled = state.history.length === 0;
+  }
+
+  // Signature Pad
+  const sigCtx = els.sigCanvas.getContext('2d');
+  let sigDrawing = false;
+  els.sigCanvas.addEventListener('pointerdown', e => {
+    sigDrawing = true;
+    const r = els.sigCanvas.getBoundingClientRect();
+    sigCtx.strokeStyle = '#1e3a8a';
+    sigCtx.lineWidth = 3;
+    sigCtx.lineCap = 'round';
+    sigCtx.beginPath();
+    sigCtx.moveTo((e.clientX - r.left) * (els.sigCanvas.width / r.width), (e.clientY - r.top) * (els.sigCanvas.height / r.height));
+  });
+  els.sigCanvas.addEventListener('pointermove', e => {
+    if (!sigDrawing) return;
+    const r = els.sigCanvas.getBoundingClientRect();
+    sigCtx.lineTo((e.clientX - r.left) * (els.sigCanvas.width / r.width), (e.clientY - r.top) * (els.sigCanvas.height / r.height));
+    sigCtx.stroke();
+  });
+  window.addEventListener('pointerup', () => sigDrawing = false);
+  document.getElementById('btnSigClear').onclick = () => sigCtx.clearRect(0, 0, els.sigCanvas.width, els.sigCanvas.height);
+  document.getElementById('btnSigApply').onclick = () => {
+    const p = curPage();
+    if (!p) return;
+    pushHistory();
+    p.objects.push({ id: uid(), type: 'sign', dataUrl: els.sigCanvas.toDataURL('image/png'), x: p.width * 0.6, y: p.height * 0.78, w: 180, h: 80 });
+    els.sigModal.classList.remove('open');
+    renderPage(false);
+    showToast('Подпись добавлена');
+  };
+
+  // Export to Word (.doc)
+  els.btnWord.onclick = () => {
+    closeInlineEditor(true);
+    let html = '<html><head><meta charset="utf-8"></head><body>';
+    state.pages.forEach((p, idx) => {
+      html += `<h3>Страница ${idx + 1}</h3>`;
+      p.textBlocks.forEach(b => { html += `<p>${b.text.replace(/</g,'&lt;')}</p>`; });
+    });
+    html += '</body></html>';
+    const blob = new Blob([html], { type: 'application/msword' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'document.doc';
+    a.click();
+    showToast('Экспортировано в Word (.doc)');
+  };
+
+  // Pure JS Binary PDF Generator (100% offline)
+  function buildPdfFromJpegs(pagesData) {
+    const enc = new TextEncoder();
+    const chunks = [];
+    let offset = 0;
+    const offsets = [0];
+    const pushStr = s => { const b = enc.encode(s); chunks.push(b); offset += b.length; };
+    const pushBytes = b => { chunks.push(b); offset += b.length; };
+
+    pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+    const totalObjs = 2 + pagesData.length * 3;
+    const pageIds = [];
+    for (let i = 0; i < pagesData.length; i++) pageIds.push(3 + i * 3);
+
+    // 1: Catalog
+    offsets.push(offset);
+    pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    // 2: Pages
+    offsets.push(offset);
+    pushStr(`2 0 obj\n<< /Type /Pages /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] /Count ${pagesData.length} >>\nendobj\n`);
+
+    pagesData.forEach((pg, i) => {
+      const pageObj = 3 + i * 3;
+      const imgObj = pageObj + 1;
+      const contObj = pageObj + 2;
+      const ptW = Math.round(pg.w * 0.75);
+      const ptH = Math.round(pg.h * 0.75);
+
+      offsets.push(offset);
+      pushStr(`${pageObj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ptW} ${ptH}] /Resources << /XObject << /Im0 ${imgObj} 0 R >> >> /Contents ${contObj} 0 R >>\nendobj\n`);
+
+      offsets.push(offset);
+      pushStr(`${imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.bytes.length} >>\nstream\n`);
+      pushBytes(pg.bytes);
+      pushStr('\nendstream\nendobj\n');
+
+      const content = `q\n${ptW} 0 0 ${ptH} 0 0 cm\n/Im0 Do\nQ\n`;
+      offsets.push(offset);
+      pushStr(`${contObj} 0 obj\n<< /Length ${content.length} >>\nstream\n${content}endstream\nendobj\n`);
+    });
+
+    const xrefStart = offset;
+    pushStr(`xref\n0 ${totalObjs + 1}\n0000000000 65535 f \n`);
+    for (let i = 1; i <= totalObjs; i++) {
+      pushStr(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+    }
+    pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`);
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+
+  function exportPdf() {
+    closeInlineEditor(true);
+    const savedPage = state.currentPage;
+    const pagesData = [];
+    for (let i = 0; i < state.pages.length; i++) {
+      state.currentPage = i;
+      renderPage(false);
+      const src = els.docCanvas;
+      const w = Math.round(src.width * state.exportScale);
+      const h = Math.round(src.height * state.exportScale);
+      const tmp = document.createElement('canvas');
+      tmp.width = w; tmp.height = h;
+      const tctx = tmp.getContext('2d');
+      tctx.fillStyle = '#ffffff';
+      tctx.fillRect(0, 0, w, h);
+      tctx.drawImage(src, 0, 0, w, h);
+      const dataUrl = tmp.toDataURL('image/jpeg', state.exportQuality);
+      const bin = atob(dataUrl.split(',')[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      pagesData.push({ w, h, bytes });
+    }
+    state.currentPage = savedPage;
+    renderPage(false);
+
+    const blob = buildPdfFromJpegs(pagesData);
+    const kb = Math.round(blob.size / 1024);
+    els.exportSizeInfo.textContent = `Итоговый размер: ${kb > 1024 ? (kb/1024).toFixed(2) + ' МБ' : kb + ' КБ'}`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'edited_document.pdf';
+    a.click();
+    showToast(`PDF сохранён (${kb} КБ)`);
+  }
+
+  // Wiring buttons & modals
+  els.btnOpen.onclick = () => els.fileInput.click();
+  els.btnStartOpen.onclick = () => els.fileInput.click();
+  els.fileInput.onchange = e => { if (e.target.files[0]) handleFile(e.target.files[0]); e.target.value = ''; };
+  els.btnOCR.onclick = runOCR;
+  els.btnUndo.onclick = undo;
+  els.btnExport.onclick = () => els.exportModal.classList.add('open');
+  document.getElementById('btnDoExport').onclick = exportPdf;
+
+  document.querySelectorAll('.export-option').forEach(opt => {
+    opt.onclick = () => {
+      document.querySelectorAll('.export-option').forEach(o => o.classList.remove('selected'));
+      opt.classList.add('selected');
+      state.exportQuality = +opt.dataset.quality;
+      state.exportScale = +opt.dataset.scale;
+    };
+  });
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.onclick = () => document.getElementById(btn.dataset.close).classList.remove('open');
+  });
+
+  document.getElementById('btnZoomIn').onclick = () => { state.zoom = Math.min(4, state.zoom * 1.2); applyTransform(); };
+  document.getElementById('btnZoomOut').onclick = () => { state.zoom = Math.max(0.3, state.zoom / 1.2); applyTransform(); };
+  document.getElementById('btnZoomFit').onclick = fitToScreen;
+  document.getElementById('btnPrevPage').onclick = () => { if (state.currentPage > 0) { closeInlineEditor(true); state.currentPage--; renderPage(true); } };
+  document.getElementById('btnNextPage').onclick = () => { if (state.currentPage < state.pages.length - 1) { closeInlineEditor(true); state.currentPage++; renderPage(true); } };
+
+  // Drag & Drop anywhere
+  window.addEventListener('dragover', e => { e.preventDefault(); els.dropCard.classList.add('dragover'); });
+  window.addEventListener('dragleave', () => els.dropCard.classList.remove('dragover'));
+  window.addEventListener('drop', e => {
+    e.preventDefault(); els.dropCard.classList.remove('dragover');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  renderSettingsBar();
+})();
+</script>
+</body>
+</html>
