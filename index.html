@@ -356,7 +356,7 @@
     panX: 0,
     panY: 0,
     autoMatch: true,
-    maskMode: 'fit', // 'fit' | 'cover'
+    maskMode: 'cover', // 'cover' | 'fit'
     fontFamily: 'Arial, sans-serif',
     fontSize: 16,
     fontBold: false,
@@ -446,27 +446,25 @@
     return loadedScripts[src];
   }
 
-  // Color sampling from baseCanvas
-  function sampleColors(baseCanvas, x, y, w, h) {
+  // Color & stroke-weight sampling from baseCanvas
+  function sampleColors(baseCanvas, x, y, w, h, fontSize = 16) {
     const ctx = baseCanvas.getContext('2d', { willReadFrequently: true });
     const cw = baseCanvas.width, ch = baseCanvas.height;
     const bx = Math.max(0, Math.floor(x - 3));
     const by = Math.max(0, Math.floor(y - 3));
     const bw = Math.min(cw - bx, Math.ceil(w + 6));
     const bh = Math.min(ch - by, Math.ceil(h + 6));
-    if (bw <= 0 || bh <= 0) return { bg: '#ffffff', fg: '#111827' };
+    if (bw <= 0 || bh <= 0) return { bg: '#ffffff', fg: '#000000', opticalBold: false };
 
     const data = ctx.getImageData(bx, by, bw, bh).data;
     const borderR = [], borderG = [], borderB = [];
-    const pixels = [];
 
     for (let py = 0; py < bh; py++) {
       for (let px = 0; px < bw; px++) {
-        const i = (py * bw + px) * 4;
-        const r = data[i], g = data[i+1], b = data[i+2];
         const isBorder = px < 2 || py < 2 || px >= bw - 2 || py >= bh - 2;
-        if (isBorder) { borderR.push(r); borderG.push(g); borderB.push(b); }
-        pixels.push([r, g, b]);
+        if (!isBorder) continue;
+        const i = (py * bw + px) * 4;
+        borderR.push(data[i]); borderG.push(data[i+1]); borderB.push(data[i+2]);
       }
     }
     const med = arr => {
@@ -476,22 +474,69 @@
     };
     const bgR = med(borderR), bgG = med(borderG), bgB = med(borderB);
 
-    // Ink color: pixels farthest from bg
-    const inkR = [], inkG = [], inkB = [];
-    for (const [r, g, b] of pixels) {
-      const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
-      if (dist > 65) { inkR.push(r); inkG.push(g); inkB.push(b); }
+    // Collect ink pixels with distance from bg + measure horizontal stroke thickness
+    const inkSamples = [];
+    const runLengths = [];
+    const yStart = Math.floor(bh * 0.25);
+    const yEnd = Math.ceil(bh * 0.78);
+
+    for (let py = 0; py < bh; py++) {
+      let run = 0;
+      for (let px = 0; px < bw; px++) {
+        const i = (py * bw + px) * 4;
+        const r = data[i], g = data[i+1], b = data[i+2];
+        const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+        if (dist > 45) {
+          inkSamples.push({ dist, r, g, b });
+        }
+        if (py >= yStart && py <= yEnd) {
+          if (dist > 85) {
+            run++;
+          } else if (run > 0) {
+            if (run <= fontSize * 0.45) runLengths.push(run);
+            run = 0;
+          }
+        }
+      }
+      if (run > 0 && run <= fontSize * 0.45) runLengths.push(run);
     }
+
     const toHex = (r,g,b) => '#' + [r,g,b].map(v => Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
     const bg = toHex(bgR, bgG, bgB);
-    const fg = inkR.length ? toHex(med(inkR), med(inkG), med(inkB)) : '#111827';
-    return { bg, fg };
+
+    // Use top 25% strongest ink pixels to avoid washed-out anti-aliased gray
+    let fg = '#000000';
+    if (inkSamples.length) {
+      inkSamples.sort((a, b) => b.dist - a.dist);
+      const topN = Math.max(1, Math.ceil(inkSamples.length * 0.25));
+      const topSlice = inkSamples.slice(0, topN);
+      fg = toHex(
+        med(topSlice.map(p => p.r)),
+        med(topSlice.map(p => p.g)),
+        med(topSlice.map(p => p.b))
+      );
+    }
+
+    // Optical bold detection from horizontal stem thickness
+    let opticalBold = false;
+    if (runLengths.length >= 6 && fontSize >= 10) {
+      runLengths.sort((a, b) => a - b);
+      const p60 = runLengths[Math.floor(runLengths.length * 0.6)];
+      const avg = runLengths.reduce((a, b) => a + b, 0) / runLengths.length;
+      if (avg / fontSize >= 0.118 || p60 / fontSize >= 0.128) {
+        opticalBold = true;
+      }
+    }
+
+    return { bg, fg, opticalBold };
   }
 
   function mapPdfFont(fontName = '') {
     const f = fontName.toLowerCase();
-    if (f.includes('times') || f.includes('serif') || f.includes('georgia')) return '"Times New Roman", Georgia, serif';
+    if (f.includes('times') || f.includes('serif') || f.includes('georgia') || f.includes('cambria')) return '"Times New Roman", Georgia, serif';
     if (f.includes('cour') || f.includes('mono') || f.includes('consol')) return '"Courier New", monospace';
+    if (f.includes('tahoma') || f.includes('verdana')) return 'Tahoma, Verdana, Arial, sans-serif';
+    if (f.includes('calibri') || f.includes('segoe')) return 'Calibri, "Segoe UI", Arial, sans-serif';
     return 'Arial, -apple-system, sans-serif';
   }
 
@@ -562,17 +607,28 @@
             const y = tx[5] - fontSize * 0.85;
             const w = Math.max(10, item.width * scale);
             const h = fontSize * 1.15;
-            const colors = sampleColors(baseCanvas, x, y, w, h);
-            const fontName = item.fontName || '';
+            const colors = sampleColors(baseCanvas, x, y, w, h, fontSize);
+            let realFontName = item.fontName || '';
+            try {
+              if (page.commonObjs && page.commonObjs.has(item.fontName)) {
+                const fo = page.commonObjs.get(item.fontName);
+                if (fo && fo.name) realFontName = fo.name;
+              }
+            } catch (_) {}
+            const styleObj = textContent.styles && textContent.styles[item.fontName];
+            const styleFamily = (styleObj && styleObj.fontFamily) || '';
+            const combinedFont = realFontName + ' ' + styleFamily;
+            const isBoldByName = /bold|black|heavy|demi|semibold|extrabold|700|800|[-_,]b(\b|$)/i.test(realFontName);
+            const isItalicByName = /italic|oblique|slant|[-_,]i(\b|$)/i.test(realFontName);
             textBlocks.push({
               id: uid(), text: str, origText: str,
               x, y, origX: x, origY: y, origW: w, origH: h,
-              fontFamily: mapPdfFont(fontName),
+              fontFamily: mapPdfFont(combinedFont),
               fontSize: Math.round(fontSize),
-              bold: /bold|black|heavy/i.test(fontName),
-              italic: /italic|oblique/i.test(fontName),
+              bold: isBoldByName || colors.opticalBold,
+              italic: isItalicByName,
               color: colors.fg, bg: colors.bg,
-              edited: false, maskMode: 'fit'
+              edited: false, maskMode: 'cover'
             });
           }
           state.pages.push({ width: baseCanvas.width, height: baseCanvas.height, baseCanvas, textBlocks, objects: [], strokes: [] });
@@ -630,15 +686,16 @@
         const b = line.bbox;
         const w = Math.max(10, b.x1 - b.x0);
         const h = Math.max(10, b.y1 - b.y0);
-        const colors = sampleColors(p.baseCanvas, b.x0, b.y0, w, h);
+        const fs = Math.max(10, Math.round(h * 0.85));
+        const colors = sampleColors(p.baseCanvas, b.x0, b.y0, w, h, fs);
         p.textBlocks.push({
           id: uid(), text: txt, origText: txt,
           x: b.x0, y: b.y0, origX: b.x0, origY: b.y0, origW: w, origH: h,
           fontFamily: 'Arial, -apple-system, sans-serif',
-          fontSize: Math.max(10, Math.round(h * 0.85)),
-          bold: false, italic: false,
+          fontSize: fs,
+          bold: colors.opticalBold, italic: false,
           color: colors.fg, bg: colors.bg,
-          edited: false, maskMode: 'fit'
+          edited: false, maskMode: 'cover'
         });
         added++;
       }
@@ -701,19 +758,26 @@
 
     // Text blocks
     for (const b of p.textBlocks) {
-      if (b.id === state.editingBlockId) continue;
-      if (b.edited || b.isNew || b.x !== b.origX || b.y !== b.origY) {
-        const m = measureTextBlock(ctx, b);
-        const padX = 2, padY = 1;
-        // Erase original position if moved or cover mode
-        if (!b.isNew && (b.maskMode === 'cover' || b.x !== b.origX || b.y !== b.origY)) {
+      const padX = 1.5, padY = 1.5;
+      // While actively editing an existing block, still erase original text underneath
+      if (b.id === state.editingBlockId) {
+        if (!b.isNew && b.maskMode !== 'fit') {
           ctx.fillStyle = b.bg;
           ctx.fillRect(b.origX - padX, b.origY - padY, b.origW + padX * 2, b.origH + padY * 2);
         }
-        // Tight background under current text
+        continue;
+      }
+      if (b.edited || b.isNew || b.x !== b.origX || b.y !== b.origY) {
+        const m = measureTextBlock(ctx, b);
         if (!b.isNew) {
           ctx.fillStyle = b.bg;
-          ctx.fillRect(b.x - padX, b.y - padY, m.w + padX * 2, m.h + padY * 2);
+          if (b.maskMode === 'fit' && b.x === b.origX && b.y === b.origY) {
+            // Tight mask strictly around new text
+            ctx.fillRect(b.x - padX, b.y - padY, m.w + padX * 2, m.h + padY * 2);
+          } else {
+            // Cover original text completely so shorter edits never leave old tails
+            ctx.fillRect(b.origX - padX, b.origY - padY, b.origW + padX * 2, b.origH + padY * 2);
+          }
         }
         ctx.save();
         ctx.font = `${b.italic ? 'italic ' : ''}${b.bold ? '700 ' : '400 '}${b.fontSize}px ${b.fontFamily}`;
@@ -810,7 +874,7 @@
     ed.style.fontWeight = block.bold ? '700' : '400';
     ed.style.fontStyle = block.italic ? 'italic' : 'normal';
     ed.style.color = block.color;
-    ed.style.background = block.isNew ? 'rgba(255,255,255,0.85)' : block.bg;
+    ed.style.background = block.isNew ? 'rgba(255,255,255,0.88)' : (block.maskMode === 'fit' ? block.bg : 'transparent');
     ed.style.display = 'inline-block';
     ed.style.width = 'auto';
     ed.style.minWidth = '12px';
@@ -823,7 +887,7 @@
     state.fontItalic = block.italic;
     state.textColor = block.color;
     state.bgColor = block.bg;
-    state.maskMode = block.maskMode || 'fit';
+    state.maskMode = block.maskMode || 'cover';
     renderSettingsBar();
     renderPage(false);
   }
@@ -875,6 +939,8 @@
         <div class="setting-group">
           <select id="setFont">
             <option value='Arial, -apple-system, sans-serif'>Arial</option>
+            <option value='Calibri, "Segoe UI", Arial, sans-serif'>Calibri</option>
+            <option value='Tahoma, Verdana, Arial, sans-serif'>Tahoma</option>
             <option value='"Times New Roman", Georgia, serif'>Times</option>
             <option value='"Courier New", monospace'>Courier</option>
           </select>
